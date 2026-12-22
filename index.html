@@ -95,9 +95,55 @@ header{position:sticky;top:0;z-index:20;background:var(--bg);padding:10px 0 8px;
 .trip-row .nm{flex:1;min-width:0;font-weight:600;}
 .trip-row .now{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--sea-tint);color:var(--sea-ink);}
 .trip-row .who{font-size:11px;color:var(--ink-soft);}
+/* ---- nút chuyển kiểu xem ---- */
+.segbtn{display:flex;flex:0 0 auto;border:1px solid var(--line);border-radius:9px;overflow:hidden;}
+.segbtn button{
+  border:none;background:var(--surface-2);color:var(--ink-soft);
+  font-size:15px;line-height:1;padding:11px 10px;cursor:pointer;font-family:inherit;
+}
+.segbtn button+button{border-left:1px solid var(--line);}
+.segbtn button[aria-pressed="true"]{background:var(--sea-tint);color:var(--sea-ink);}
+
+/* ---- bảng tổng quan chi tiêu ---- */
+.tblwrap{overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;}
+table.ov{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:13px;}
+table.ov th,table.ov td{padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;}
+table.ov thead th{
+  position:sticky;top:0;z-index:2;background:var(--surface-2);
+  font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+  color:var(--ink-soft);text-align:right;
+}
+table.ov thead th.who{text-align:center;}
+/* Cột đầu dính lại khi cuộn ngang, nếu không sẽ không biết đang đọc khoản nào */
+table.ov th.c1,table.ov td.c1{
+  position:sticky;left:0;z-index:1;background:var(--surface);
+  text-align:left;max-width:160px;white-space:normal;
+  box-shadow:1px 0 0 var(--line);
+}
+table.ov thead th.c1{z-index:3;background:var(--surface-2);}
+table.ov td.c1 .tt{font-weight:600;}
+table.ov td.c1 .dd{font-size:11px;color:var(--ink-soft);margin-top:2px;}
+table.ov td.num{text-align:right;font-variant-numeric:tabular-nums;}
+table.ov td.sh{text-align:center;font-variant-numeric:tabular-nums;color:var(--ink-soft);}
+table.ov td.sh.on{color:var(--ink);}
+table.ov td.sh.no{color:var(--line);}
+table.ov td.tot{font-weight:600;color:var(--rose);}
+table.ov tr.sum td{
+  position:sticky;bottom:0;background:var(--surface-2);
+  font-weight:700;border-top:2px solid var(--line);border-bottom:none;
+}
+table.ov tr.sum td.c1{background:var(--surface-2);z-index:2;}
+/* Nền nhạt thay cho viền: viền làm ô nhô lên lệch hàng, và trên ô gạch
+   ngang (người trả nhưng không chịu phần) trông như lỗi. */
+table.ov td.sh.payer{background:var(--sea-tint);color:var(--sea-ink);font-weight:600;}
+.tblnote{padding:10px 16px 0;font-size:11.5px;color:var(--ink-soft);}
 /* ---- thanh tìm kiếm và lọc ngày ---- */
-.filterbar{display:flex;gap:9px;align-items:center;}
-.searchbox{position:relative;flex:1 1 auto;min-width:0;}
+.filterbar{display:flex;flex-wrap:wrap;gap:9px;align-items:center;}
+/* Thêm nút đổi kiểu xem làm ô tìm kiếm bị bóp còn vài chữ, nên cho nó
+   chiếm hẳn hàng trên, phần chọn ngày và đổi kiểu xuống hàng dưới. */
+.searchbox{flex:1 1 100%;}
+#eDateFilter{flex:1 1 auto;}
+.searchbox{position:relative;min-width:0;}
 .searchbox .mag{
   position:absolute;left:11px;top:50%;transform:translateY(-50%);
   font-size:13px;opacity:.55;pointer-events:none;
@@ -109,7 +155,7 @@ header{position:sticky;top:0;z-index:20;background:var(--bg);padding:10px 0 8px;
   border:none;background:none;color:var(--ink-soft);font-size:15px;
   padding:5px 6px;cursor:pointer;line-height:1;
 }
-#eDateFilter{flex:0 0 auto;width:auto;max-width:46%;}
+#eDateFilter{width:auto;max-width:none;}
 .found{
   padding:0 16px 12px;font-size:12.5px;color:var(--ink-soft);
   display:flex;gap:8px;align-items:center;flex-wrap:wrap;
@@ -537,9 +583,14 @@ nav button.on{color:var(--sea-ink);}
           <button class="clr" id="eSearchClear" type="button" aria-label="Xoá tìm kiếm" hidden>✕</button>
         </div>
         <select id="eDateFilter" aria-label="Lọc theo ngày"></select>
+        <div class="segbtn" role="group" aria-label="Kiểu xem">
+          <button type="button" data-view="card" aria-pressed="true" title="Xem dạng thẻ">▤</button>
+          <button type="button" data-view="table" aria-pressed="false" title="Xem dạng bảng">▦</button>
+        </div>
       </div>
       <div class="found" id="eFound" hidden></div>
       <div id="expenseList"></div>
+      <div id="expenseTable" hidden></div>
     </div>
   </section>
 
@@ -1152,25 +1203,36 @@ nav button.on{color:var(--sea-ink);}
     return dt.toLocaleDateString('vi-VN', {day:'2-digit', month:'2-digit'});
   }
 
-  function renderExpenses(){
-    var el=$('expenseList');
-    renderDateFilter();
-    if(!expenses.length){
-      $('eFound').hidden = true;
-      el.innerHTML='<div class="empty">Chưa có khoản chi nào.</div>';
-      return;
-    }
+  // Hai kiểu xem dùng chung một danh sách đã lọc.
+  function filteredExpenses(){
     var q = noAccent(expSearch);
-    var list = expenses.filter(function(e){
+    return expenses.filter(function(e){
       return (!expDate || e.date===expDate) && matchExpense(e, q);
     }).sort(function(a,b){
       if(a.date !== b.date) return a.date < b.date ? 1 : -1;
       return (b.createdAt||0)-(a.createdAt||0);
     });
+  }
 
-    var dangLoc = !!(expDate || q);
+  function renderExpenses(){
+    renderDateFilter();
+    var card = expView !== 'table';
+    $('expenseList').hidden = !card;
+    $('expenseTable').hidden = card;
+    document.querySelectorAll('.segbtn [data-view]').forEach(function(b){
+      b.setAttribute('aria-pressed', String(b.dataset.view === expView));
+    });
+
+    if(!expenses.length){
+      $('eFound').hidden = true;
+      $('expenseList').innerHTML='<div class="empty">Chưa có khoản chi nào.</div>';
+      $('expenseTable').innerHTML='<div class="empty">Chưa có khoản chi nào.</div>';
+      return;
+    }
+    var list = filteredExpenses();
+
     var box = $('eFound');
-    if(dangLoc){
+    if(expDate || expSearch){
       var tong = list.reduce(function(a,e){ return a+(Number(e.amount)||0); },0);
       box.innerHTML = '<span><b>'+list.length+'</b> khoản · <b>'+fmt(tong)+'</b></span>' +
         '<button class="clrall" id="eClearAll" type="button">Bỏ lọc</button>';
@@ -1178,10 +1240,66 @@ nav button.on{color:var(--sea-ink);}
     } else box.hidden = true;
 
     if(!list.length){
-      el.innerHTML='<div class="empty">Không có khoản chi nào khớp.</div>';
+      $('expenseList').innerHTML='<div class="empty">Không có khoản chi nào khớp.</div>';
+      $('expenseTable').innerHTML='<div class="empty">Không có khoản chi nào khớp.</div>';
       return;
     }
+    if(card) renderExpenseCards(list); else renderExpenseTable(list);
+  }
 
+
+  // Bảng tổng quan: mỗi hàng một khoản chi, mỗi thành viên một cột, ô là
+  // phần người đó phải chịu. Hàng cuối cộng lại theo từng cột.
+  function renderExpenseTable(list){
+    var el = $('expenseTable');
+    // Chỉ lấy những người thực sự dính tới các khoản đang xem, để bảng khỏi
+    // thừa cột rỗng khi nhóm đông mà khoản chi chỉ của vài người.
+    var dung = {};
+    list.forEach(function(e){
+      (e.participantIds||[]).forEach(function(id){ dung[id]=1; });
+      if(e.payerId) dung[e.payerId]=1;
+    });
+    var cot = members.filter(function(m){ return dung[m.id]; });
+    if(!cot.length) cot = alive();
+
+    var tongTien = 0, tongCot = {};
+    cot.forEach(function(m){ tongCot[m.id] = 0; });
+
+    var rows = list.map(function(e){
+      var p = e.participantIds || [];
+      var moi = p.length ? (Number(e.amount)||0)/p.length : 0;
+      tongTien += Number(e.amount)||0;
+      var o = cot.map(function(m){
+        var co = p.indexOf(m.id) !== -1;
+        if(co) tongCot[m.id] += moi;
+        var laNguoiTra = e.payerId === m.id;
+        return '<td class="sh'+(co?' on':' no')+(laNguoiTra?' payer':'')+'">' +
+          (co ? fmt(moi) : (laNguoiTra ? '0đ' : '–')) + '</td>';
+      }).join('');
+      return '<tr class="paid">' +
+        '<td class="c1"><div class="tt">'+esc(e.title)+'</div>' +
+          '<div class="dd">'+esc(dayShort(e.date))+' · '+esc(nameOf(e.payerId))+
+          (e.fromFund?' (quỹ)':'')+'</div></td>' +
+        '<td class="num tot">'+fmt(e.amount)+'</td>' + o + '</tr>';
+    }).join('');
+
+    var sum = '<tr class="sum"><td class="c1">Tổng · '+list.length+' khoản</td>' +
+      '<td class="num">'+fmt(tongTien)+'</td>' +
+      cot.map(function(m){ return '<td class="sh">'+fmt(tongCot[m.id])+'</td>'; }).join('') +
+      '</tr>';
+
+    el.innerHTML =
+      '<div class="tblwrap"><table class="ov">' +
+      '<thead><tr><th class="c1">Khoản chi</th><th>Tiền</th>' +
+        cot.map(function(m){
+          return '<th class="who">'+avatarOf(m,true)+'<br>'+esc(m.name)+'</th>';
+        }).join('') + '</tr></thead>' +
+      '<tbody>'+rows+sum+'</tbody></table></div>' +
+      '<div class="tblnote">Mỗi ô là phần người đó phải chịu. Ô nền xanh là người đã đưa tiền cho khoản đó. Vuốt ngang để xem thêm cột.</div>';
+  }
+
+  function renderExpenseCards(list){
+    var el=$('expenseList');
     var ngayHienTai = null;
     el.innerHTML = list.map(function(e){
       var p = e.participantIds || [];
@@ -1602,6 +1720,7 @@ nav button.on{color:var(--sea-ink);}
   var editingExpenseId = null;   // null = đang thêm mới
   var expSearch = '';            // từ khoá tìm kiếm
   var expDate = '';              // '' = mọi ngày
+  var expView = 'card';          // 'card' | 'table'
 
   function expenseErr(msg){
     var e = $('eErr');
@@ -1662,6 +1781,13 @@ nav button.on{color:var(--sea-ink);}
   });
   $('eDateFilter').addEventListener('change', function(){
     expDate = this.value; renderExpenses();
+  });
+  document.querySelector('.segbtn').addEventListener('click', function(ev){
+    var b = ev.target.closest('[data-view]'); if(!b) return;
+    if(expView === b.dataset.view) return;
+    expView = b.dataset.view;
+    try{ localStorage.setItem('groupFund.expView', expView); }catch(e){}
+    renderExpenses();
   });
   $('eFound').addEventListener('click', function(ev){
     if(!ev.target.closest('#eClearAll')) return;
@@ -2281,6 +2407,10 @@ nav button.on{color:var(--sea-ink);}
   $('adminBtn').addEventListener('click', openAdminSheet);
 
   // ================= BOOT =================
+  try{
+    var vSaved = localStorage.getItem('groupFund.expView');
+    if(vSaved==='table'||vSaved==='card') expView = vSaved;
+  }catch(e){}
   loadLocal();
   if(!$('pDate').value) $('pDate').value = new Date().toISOString().slice(0,10);
   render();

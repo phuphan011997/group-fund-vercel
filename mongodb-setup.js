@@ -80,6 +80,7 @@ ensure("expenses", {
       items: { bsonType: "string" },
       description: "những người cùng chịu khoản này, chia đều"
     },
+    date:      { bsonType: "string", description: "ngày chi YYYY-MM-DD; mặc định là hôm nay khi nhập" },
     createdAt: { bsonType: ["date", "long", "double", "int"] },
     createdBy: { bsonType: "string", description: "username người nhập, máy chủ tự gắn; chỉ người này hoặc admin mới sửa/xoá được" },
     createdByName: { bsonType: "string", description: "tên hiển thị tại thời điểm nhập" }
@@ -148,6 +149,7 @@ ensure("sessions", {
 // ---------- index ----------
 d.members.createIndex({ tripId: 1, createdAt: 1 });
 d.expenses.createIndex({ tripId: 1, createdAt: -1 });
+d.expenses.createIndex({ tripId: 1, date: -1 });
 d.plans.createIndex({ tripId: 1, date: 1, time: 1 });
 d.logs.createIndex({ tripId: 1, at: -1 });
 d.users.createIndex({ role: 1 });

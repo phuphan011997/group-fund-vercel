@@ -95,6 +95,30 @@ header{position:sticky;top:0;z-index:20;background:var(--bg);padding:10px 0 8px;
 .trip-row .nm{flex:1;min-width:0;font-weight:600;}
 .trip-row .now{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--sea-tint);color:var(--sea-ink);}
 .trip-row .who{font-size:11px;color:var(--ink-soft);}
+/* ---- thanh tìm kiếm và lọc ngày ---- */
+.filterbar{display:flex;gap:9px;align-items:center;}
+.searchbox{position:relative;flex:1 1 auto;min-width:0;}
+.searchbox .mag{
+  position:absolute;left:11px;top:50%;transform:translateY(-50%);
+  font-size:13px;opacity:.55;pointer-events:none;
+}
+#eSearch{padding-left:33px;padding-right:32px;}
+.searchbox input::-webkit-search-cancel-button{display:none;}
+.searchbox .clr{
+  position:absolute;right:6px;top:50%;transform:translateY(-50%);
+  border:none;background:none;color:var(--ink-soft);font-size:15px;
+  padding:5px 6px;cursor:pointer;line-height:1;
+}
+#eDateFilter{flex:0 0 auto;width:auto;max-width:46%;}
+.found{
+  padding:0 16px 12px;font-size:12.5px;color:var(--ink-soft);
+  display:flex;gap:8px;align-items:center;flex-wrap:wrap;
+}
+.found b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;}
+.found .clrall{
+  border:none;background:none;padding:0;cursor:pointer;font-family:inherit;
+  font-size:12.5px;font-weight:600;color:var(--sea-ink);
+}
 /* ---- chip người: nền màu riêng của từng người ---- */
 .pchip{
   display:inline-flex;align-items:center;gap:4px;
@@ -486,9 +510,13 @@ nav button.on{color:var(--sea-ink);}
             </div>
           </div>
           <div>
-            <label class="f" for="ePayer">Ai đưa tiền</label>
-            <select id="ePayer"></select>
+            <label class="f" for="eDate">Ngày chi</label>
+            <input type="date" id="eDate">
           </div>
+        </div>
+        <div class="mt">
+          <label class="f" for="ePayer">Ai đưa tiền</label>
+          <select id="ePayer"></select>
         </div>
         <div class="hint" id="payerHint"></div>
         <div class="mt">
@@ -502,7 +530,15 @@ nav button.on{color:var(--sea-ink);}
     </div>
     </div>
     <div class="card">
-      <div class="card-h">Các khoản đã chi</div>
+      <div class="card-b filterbar">
+        <div class="searchbox">
+          <span class="mag" aria-hidden="true">🔍</span>
+          <input type="search" id="eSearch" placeholder="Tìm khoản chi…" autocomplete="off">
+          <button class="clr" id="eSearchClear" type="button" aria-label="Xoá tìm kiếm" hidden>✕</button>
+        </div>
+        <select id="eDateFilter" aria-label="Lọc theo ngày"></select>
+      </div>
+      <div class="found" id="eFound" hidden></div>
       <div id="expenseList"></div>
     </div>
   </section>
@@ -823,15 +859,25 @@ nav button.on{color:var(--sea-ink);}
     }
     delete m.contributed; delete m.contribs; return m;
   }
+  function ymd(t){
+    var d = new Date(t);
+    if(isNaN(d.getTime())) d = new Date();
+    return d.getFullYear() + '-' +
+      String(d.getMonth()+1).padStart(2,'0') + '-' +
+      String(d.getDate()).padStart(2,'0');
+  }
   function migrateExpense(e){
     if(e.payerId === '__FUND__'){ e.fromFund = true; e.payerId = meta.holderId || (members[0]&&members[0].id) || ''; }
     if(e.fromFund === undefined) e.fromFund = false;
+    // Khoản cũ chưa có ngày riêng: lấy theo lúc nhập.
+    if(!e.date) e.date = ymd(e.createdAt || Date.now());
     return e;
   }
   function bodyOf(coll, o){
     if(coll==='members') return {name:o.name, color:o.color||'', icon:o.icon||'',
       contributions:o.contributions||[], deleted:!!o.deleted, createdAt:o.createdAt||Date.now()};
     if(coll==='expenses') return {title:o.title, amount:o.amount, payerId:o.payerId, fromFund:!!o.fromFund,
+      date:o.date||ymd(o.createdAt||Date.now()),
       createdBy:o.createdBy||'', createdByName:o.createdByName||'',
                                   participantIds:o.participantIds||[], createdAt:o.createdAt||Date.now()};
     if(coll==='plans') return {title:o.title, date:o.date||'', time:o.time||'', note:o.note||'', createdAt:o.createdAt||Date.now()};
@@ -1070,16 +1116,85 @@ nav button.on{color:var(--sea-ink);}
     return p.map(pchipOf).join('');
   }
 
+  // Bỏ dấu để tìm "an toi" cũng ra "Ăn tối".
+  function noAccent(x){
+    return String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+      .replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().trim();
+  }
+  function matchExpense(e, q){
+    if(!q) return true;
+    var kho = [e.title, nameOf(e.payerId), e.createdByName, e.createdBy]
+      .concat((e.participantIds||[]).map(nameOf)).join(' ');
+    return noAccent(kho).indexOf(q) !== -1;
+  }
+  function renderDateFilter(){
+    var sel = $('eDateFilter'), prev = expDate;
+    var ngay = {};
+    expenses.forEach(function(e){ ngay[e.date] = (ngay[e.date]||0) + 1; });
+    var keys = Object.keys(ngay).sort().reverse();
+    sel.innerHTML = '<option value="">Mọi ngày</option>' +
+      keys.map(function(d){
+        return '<option value="'+d+'">'+esc(dayShort(d))+' ('+ngay[d]+')</option>';
+      }).join('');
+    // ngày đang lọc không còn khoản nào thì quay về mọi ngày
+    if(prev && keys.indexOf(prev)===-1){ expDate = ''; }
+    sel.value = expDate;
+  }
+  function dayShort(d){
+    var p = String(d||'').split('-');
+    if(p.length!==3) return d || '';
+    var dt = new Date(Number(p[0]), Number(p[1])-1, Number(p[2]));
+    if(isNaN(dt.getTime())) return d;
+    var hom = ymd(Date.now());
+    if(d === hom) return 'Hôm nay';
+    var hqua = new Date(); hqua.setDate(hqua.getDate()-1);
+    if(d === ymd(hqua)) return 'Hôm qua';
+    return dt.toLocaleDateString('vi-VN', {day:'2-digit', month:'2-digit'});
+  }
+
   function renderExpenses(){
     var el=$('expenseList');
-    if(!expenses.length){ el.innerHTML='<div class="empty">Chưa có khoản chi nào.</div>'; return; }
-    var list = expenses.slice().sort(function(a,b){ return (b.createdAt||0)-(a.createdAt||0); });
+    renderDateFilter();
+    if(!expenses.length){
+      $('eFound').hidden = true;
+      el.innerHTML='<div class="empty">Chưa có khoản chi nào.</div>';
+      return;
+    }
+    var q = noAccent(expSearch);
+    var list = expenses.filter(function(e){
+      return (!expDate || e.date===expDate) && matchExpense(e, q);
+    }).sort(function(a,b){
+      if(a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return (b.createdAt||0)-(a.createdAt||0);
+    });
+
+    var dangLoc = !!(expDate || q);
+    var box = $('eFound');
+    if(dangLoc){
+      var tong = list.reduce(function(a,e){ return a+(Number(e.amount)||0); },0);
+      box.innerHTML = '<span><b>'+list.length+'</b> khoản · <b>'+fmt(tong)+'</b></span>' +
+        '<button class="clrall" id="eClearAll" type="button">Bỏ lọc</button>';
+      box.hidden = false;
+    } else box.hidden = true;
+
+    if(!list.length){
+      el.innerHTML='<div class="empty">Không có khoản chi nào khớp.</div>';
+      return;
+    }
+
+    var ngayHienTai = null;
     el.innerHTML = list.map(function(e){
       var p = e.participantIds || [];
       var sua = canEditExpense(e);
       var nguoiNhap = e.createdByName || e.createdBy;
       var moiNguoi = p.length ? fmt((Number(e.amount)||0)/p.length) + '/người' : '';
-      return '<div class="item top'+(sua?' tap':'')+'"'+(sua?' data-edit="'+e.id+'"':'')+'>' +
+      // Chỉ nhóm theo ngày khi đang xem tất cả; lọc một ngày thì thanh ngày thừa.
+      var bar = '';
+      if(!expDate && e.date !== ngayHienTai){
+        ngayHienTai = e.date;
+        bar = '<div class="daybar">'+esc(dayLabel(e.date))+'</div>';
+      }
+      return bar + '<div class="item top'+(sua?' tap':'')+'"'+(sua?' data-edit="'+e.id+'"':'')+'>' +
         '<div class="main">' +
           '<div class="nm">'+esc(e.title)+'</div>' +
           '<div class="dx">' +
@@ -1485,6 +1600,8 @@ nav button.on{color:var(--sea-ink);}
     return !!e && e.createdBy === ME.username;
   }
   var editingExpenseId = null;   // null = đang thêm mới
+  var expSearch = '';            // từ khoá tìm kiếm
+  var expDate = '';              // '' = mọi ngày
 
   function expenseErr(msg){
     var e = $('eErr');
@@ -1503,10 +1620,13 @@ nav button.on{color:var(--sea-ink);}
       $('eTitle').value = edit.title || '';
       $('eAmount').value = groupNum(String(edit.amount||0));
       $('ePayer').value = edit.payerId || '';
+      $('eDate').value = edit.date || ymd(edit.createdAt || Date.now());
       selectedWho = (edit.participantIds||[]).filter(function(id){ return !isGone(id); });
     } else {
       $('eTitle').value=''; $('eAmount').clearMoney();
       $('ePayer').value=''; selectedWho=[];
+      // Mặc định là hôm nay; đổi được sang ngày khác khi ghi bù.
+      $('eDate').value = ymd(Date.now());
     }
     renderWho(); updatePayerHint();
     $('addExpense').textContent = edit ? 'Lưu thay đổi' : 'Thêm khoản chi';
@@ -1529,6 +1649,26 @@ nav button.on{color:var(--sea-ink);}
   // Bọc trong hàm ẩn danh: gắn thẳng openExpenseSheet sẽ nhận đối tượng sự
   // kiện làm tham số edit, và app tưởng đang sửa một khoản chi.
   $('openExpense').addEventListener('click', function(){ openExpenseSheet(); });
+
+  var timKiemTimer = null;
+  $('eSearch').addEventListener('input', function(){
+    var v = this.value;
+    $('eSearchClear').hidden = !v;
+    clearTimeout(timKiemTimer);
+    timKiemTimer = setTimeout(function(){ expSearch = v; renderExpenses(); }, 180);
+  });
+  $('eSearchClear').addEventListener('click', function(){
+    $('eSearch').value=''; this.hidden = true; expSearch=''; renderExpenses();
+  });
+  $('eDateFilter').addEventListener('change', function(){
+    expDate = this.value; renderExpenses();
+  });
+  $('eFound').addEventListener('click', function(ev){
+    if(!ev.target.closest('#eClearAll')) return;
+    expSearch=''; expDate='';
+    $('eSearch').value=''; $('eSearchClear').hidden = true;
+    renderExpenses();
+  });
 
   $('addExpense').addEventListener('click', function(){
     var title=$('eTitle').value.trim();
@@ -1557,29 +1697,34 @@ nav button.on{color:var(--sea-ink);}
   });
 
   function commitExpense(title, amount, payerId, fromFund, who){
+    var ngay = $('eDate').value || ymd(Date.now());
     var editing = editingExpenseId && expenses.find(function(x){ return x.id===editingExpenseId; });
     if(editing){
-      var cu = {t:editing.title, a:editing.amount, p:editing.payerId, n:(editing.participantIds||[]).length};
+      var cu = {t:editing.title, a:editing.amount, p:editing.payerId, d:editing.date,
+                n:(editing.participantIds||[]).length};
       editing.title=title; editing.amount=amount; editing.payerId=payerId;
-      editing.fromFund=fromFund; editing.participantIds=who;
+      editing.fromFund=fromFund; editing.participantIds=who; editing.date=ngay;
       put('expenses', editing);
       var doi=[];
       if(cu.t!==title) doi.push('tên thành "'+title+'"');
       if(cu.a!==amount) doi.push('số tiền '+fmt(cu.a)+' thành '+fmt(amount));
       if(cu.p!==payerId) doi.push('người đưa tiền thành '+nameOf(payerId));
+      if(cu.d!==ngay) doi.push('ngày thành '+dayShort(ngay));
       if(cu.n!==who.length) doi.push('số người chia thành '+who.length);
       logAct('sửa khoản chi "'+cu.t+'"'+(doi.length?': '+doi.join(', '):''));
       editingExpenseId = null;
     } else {
       var e={id:newId(), title:title, amount:amount, payerId:payerId, fromFund:fromFund,
-             participantIds:who, createdAt:Date.now(),
+             participantIds:who, date:ngay, createdAt:Date.now(),
              createdBy: ME ? ME.username : '', createdByName: ME ? ME.name : ''};
       expenses.push(e); put('expenses', e);
       logAct('ghi khoản chi "'+title+'" '+fmt(amount)+', '+nameOf(payerId)+' đưa tiền'+
-             (fromFund?' từ quỹ':' tiền túi')+', chia cho '+who.length+' người');
+             (fromFund?' từ quỹ':' tiền túi')+', chia cho '+who.length+' người'+
+             (ngay!==ymd(Date.now()) ? ', ngày '+dayShort(ngay) : ''));
     }
     $('eTitle').value=''; $('eAmount').clearMoney(); selectedWho=[];
-    $('ePayer').value=''; renderTitleQuick(); expenseErr('');
+    $('ePayer').value=''; $('eDate').value = ymd(Date.now());
+    renderTitleQuick(); expenseErr('');
     // Không focus lại ô tên: sheet đã đóng, focus sẽ bật bàn phím lên vô cớ.
     render();
   }
